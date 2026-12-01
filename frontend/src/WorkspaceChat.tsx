@@ -4,7 +4,6 @@ import {
   day,
   stamp,
   money,
-  policies,
   type services as schoolServices,
 } from "./catalog"
 import { teaching, type Person, type State } from "./domain"
@@ -222,47 +221,94 @@ export function WorkspaceChat({
 }
 
 export function PublicAssistant({
-  services,
+  services: _services,
 }: {
   services: typeof schoolServices
 }) {
-  const [mode, setMode] = useState("")
+  const [question, setQuestion] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const [reply, setReply] = useState<Reply>()
+  async function send(value: string) {
+    if (!value.trim() || busy) return
+    setBusy(true)
+    setError("")
+    setReply(undefined)
+    setQuestion(value)
+    try {
+      setReply(await call("public-chat", "", { question: value }))
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
     <article className="card chat">
       <h3>School Assistant</h3>
       <p>
-        Find school information or <a href="/login">sign in</a> for help with
-        your records.
+        Ask about hours, services, prices, or policies. <a href="/login">Sign
+        in</a> for help with your records.
       </p>
       <div className="actions">
         {["Services and prices", "Hours", "Policies"].map((topic) => (
           <button
             key={topic}
-            aria-pressed={mode === topic}
-            onClick={() => setMode(topic)}
+            type="button"
+            disabled={busy}
+            onClick={() => void send(topic)}
           >
             {topic}
           </button>
         ))}
       </div>
-      <div role="status">
-        {mode === "Hours" && (
-          <p>Monday–Friday 9 AM–6 PM · Saturday–Sunday 10 AM–5 PM Pacific.</p>
-        )}
-        {mode === "Services and prices" &&
-          services.map((s) => (
-            <p key={s.id}>
-              {s.name} · {s.minutes} min · {money(s.price)}
-            </p>
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void send(question)
+        }}
+      >
+        <label>
+          Question{" "}
+          <input
+            value={question}
+            onChange={(e) => setQuestion(e.target.value)}
+            required
+            maxLength={400}
+          />
+        </label>
+        <button className="primary" disabled={busy}>
+          {busy ? "Looking up records…" : error ? "Retry" : "Ask"}
+        </button>
+      </form>
+      {error && <p role="alert">{error}</p>}
+      {reply && (
+        <div role="status">
+          <p>{reply.message}</p>
+          {reply.retrievedAt && (
+            <small>
+              Retrieved {stamp(Date.parse(reply.retrievedAt))} Pacific
+            </small>
+          )}
+          {reply.rows.map((row, i) => (
+            <dl className="card" key={i}>
+              {Object.entries(row)
+                .filter(([key, value]) => !key.endsWith("_id") && value != null)
+                .map(([key, value]) => (
+                  <div className="line" key={key}>
+                    <dt>{key.replaceAll("_", " ")}</dt>
+                    <dd>
+                      {key === "base_price" || key === "package_price"
+                        ? money(Number(value))
+                        : String(value)}
+                    </dd>
+                  </div>
+                ))}
+            </dl>
           ))}
-        {mode === "Policies" &&
-          policies.map(([name, body]) => (
-            <details key={name}>
-              <summary>{name}</summary>
-              <p>{body}</p>
-            </details>
-          ))}
-      </div>
+        </div>
+      )}
     </article>
   )
 }

@@ -132,6 +132,8 @@ database after the demo migration to exercise the SQL workflows.
 
 ## Email/password sign-in
 
+Apply `public-chat.sql` after `portal.sql` when enabling the homepage assistant. It stores anonymous daily request limits by hashed client address.
+
 Apply `login.sql` after the four application migrations, then follow [login setup](../../docs/login.md). The login migration adds credentials, sessions, and attempt limits without changing student or lesson history.
 
 For the requested administrator account, run `admin-login.sql` after `login.sql`.

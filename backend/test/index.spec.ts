@@ -68,7 +68,20 @@ describe('Worker boundary', () => {
 		expect(allowed.status).toBe(204);
 		expect(allowed.headers.get('access-control-allow-origin')).toBe(env.FRONTEND_ORIGIN);
 	});
+	it('rejects empty public assistant questions without requiring a session', async () => {
+		const response = await worker.fetch(
+			new Request('https://lac.example/api/public-chat', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ question: '   ' }),
+			}),
+			{ DATABASE_URL: 'postgresql://fake:fake@example.test/fake' },
+		);
+		expect(response.status).toBe(400);
+		expect(await response.json()).toEqual({ error: 'Enter a question up to 400 characters.' });
+	});
 });
+
 
 describe('Workspace permissions', () => {
 	const env = { DATABASE_URL: 'postgresql://test:test@example.test/test', ENABLE_DEMO_DATA: 'true' };

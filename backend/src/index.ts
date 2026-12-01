@@ -83,7 +83,7 @@ async function chooseAssistantOp(
 					functionDeclarations: Object.entries(choices).map(([name, description]) => ({
 						name,
 						description,
-						parameters: { type: 'object', properties: {}, additionalProperties: false },
+						// These functions take no model-supplied arguments; omit the schema.
 					})),
 				},
 			],

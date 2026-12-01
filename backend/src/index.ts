@@ -83,7 +83,7 @@ async function chooseAssistantOp(
 					functionDeclarations: Object.entries(choices).map(([name, description]) => ({
 						name,
 						description,
-						parameters: { type: 'OBJECT', properties: {} },
+						parameters: { type: 'object', properties: {}, additionalProperties: false },
 					})),
 				},
 			],
@@ -94,7 +94,20 @@ async function chooseAssistantOp(
 	if (!reply.ok) {
 		const errorBody = await reply.text();
 		console.error('GEMINI API ERROR:', { status: reply.status, body: errorBody });
-		throw new HTTP(503, 'The assistant is unavailable. Please retry.');
+		let detail = '';
+		try {
+			const parsed = JSON.parse(errorBody) as { error?: { message?: string; status?: string } };
+			detail = parsed.error?.status || parsed.error?.message || '';
+		} catch {
+			/* ignore parse errors */
+		}
+		if (reply.status === 400 && /API_KEY_INVALID|API key not valid/i.test(errorBody))
+			throw new HTTP(503, 'The assistant API key is invalid. Update GEMINI_API_KEY on the Worker.');
+		if (reply.status === 404 || /not found|NOT_FOUND/i.test(errorBody))
+			throw new HTTP(503, 'The assistant model is unavailable. Check GEMINI_MODEL on the Worker.');
+		if (reply.status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(errorBody))
+			throw new HTTP(503, 'The assistant provider limit was reached. Try again later.');
+		throw new HTTP(503, detail ? `The assistant is unavailable (${reply.status}: ${detail}).` : 'The assistant is unavailable. Please retry.');
 	}
 	const parts = (
 		(await reply.json()) as {
@@ -103,7 +116,6 @@ async function chooseAssistantOp(
 	).candidates?.[0]?.content?.parts;
 	return parts?.find((x) => x.functionCall)?.functionCall?.name;
 }
-
 
 async function authenticate(req: Request, sql: SQL): Promise<User> {
 	const token = req.headers.get('Authorization')?.match(/^Bearer ([a-f\d]{64})$/)?.[1] ?? unauthorized();

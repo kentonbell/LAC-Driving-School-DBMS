@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { call } from "./api"
 import {
   day,
@@ -20,6 +20,82 @@ type Reply = {
   retrievedAt?: string
   operation?: string
 }
+type ChatTurn = {
+  id: string
+  question: string
+  reply?: Reply
+  error?: string
+}
+
+function ReplyBody({
+  reply,
+  onBook,
+  onSchedule,
+  moneyPrices = false,
+}: {
+  reply: Reply
+  onBook?: (prefill: BookingPrefill) => void
+  onSchedule?: () => void
+  moneyPrices?: boolean
+}) {
+  return (
+    <>
+      <p>{reply.message}</p>
+      {reply.retrievedAt && (
+        <small>Retrieved {stamp(Date.parse(reply.retrievedAt))} Pacific</small>
+      )}
+      {reply.rows.map((row, i) => (
+        <dl className="card" key={i}>
+          {Object.entries(row)
+            .filter(([key, value]) => !key.endsWith("_id") && value != null)
+            .map(([key, value]) => (
+              <div className="line" key={key}>
+                <dt>{key.replaceAll("_", " ")}</dt>
+                <dd>
+                  {key.endsWith("_at")
+                    ? stamp(Date.parse(String(value))) + " Pacific"
+                    : moneyPrices &&
+                        (key === "base_price" || key === "package_price")
+                      ? money(Number(value))
+                      : String(value)}
+                </dd>
+              </div>
+            ))}
+          {reply.operation === "find_available_slots" && onBook && (
+            <button
+              type="button"
+              onClick={() => {
+                const start = Date.parse(String(row.start_at))
+                const time = new Intl.DateTimeFormat("en-GB", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  hourCycle: "h23",
+                  timeZone: "America/Vancouver",
+                }).format(start)
+                onBook({
+                  staff: "staff:" + row.instructor_id,
+                  service: String(row.service_id),
+                  date: day(start),
+                  time,
+                })
+              }}
+            >
+              Review booking
+            </button>
+          )}
+        </dl>
+      ))}
+      {reply.rows.length > 0 &&
+        reply.operation !== "find_available_slots" &&
+        onSchedule && (
+          <button type="button" onClick={onSchedule}>
+            Open records
+          </button>
+        )}
+    </>
+  )
+}
+
 export function WorkspaceChat({
   state,
   user,
@@ -39,29 +115,44 @@ export function WorkspaceChat({
   const [service, setService] = useState(state.catalog[0]?.id ?? "")
   const [selected, setSelected] = useState("")
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState("")
-  const [reply, setReply] = useState<Reply>()
+  const [turns, setTurns] = useState<ChatTurn[]>([])
+  const endRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" })
+  }, [turns, busy])
   async function send(value: string) {
-    if (!value.trim() || busy) return
+    const text = value.trim()
+    if (!text || busy) return
+    const id = String(Date.now())
     setBusy(true)
-    setError("")
-    setReply(undefined)
-    setQuestion(value)
+    setQuestion("")
+    setTurns((prev) => [...prev, { id, question: text }])
     try {
-      setReply(
-        await call("chat", token, {
-          question: value,
-          student: selected,
-          date,
-          service,
-        })
+      const reply = await call<Reply>("chat", token, {
+        question: text,
+        student: selected,
+        date,
+        service,
+      })
+      setTurns((prev) =>
+        prev.map((turn) => (turn.id === id ? { ...turn, reply } : turn)),
       )
     } catch (e) {
-      setError((e as Error).message)
+      const error = (e as Error).message
+      setTurns((prev) =>
+        prev.map((turn) => (turn.id === id ? { ...turn, error } : turn)),
+      )
     } finally {
       setBusy(false)
     }
   }
+  const prompts = student
+    ? ["My next lesson", "My package balance", "Find availability"]
+    : [
+        "My teaching schedule",
+        "This week’s lesson summary",
+        "Selected student’s history",
+      ]
   return (
     <article className="card chat">
       <h3>
@@ -98,7 +189,7 @@ export function WorkspaceChat({
           </label>
         </div>
       ) : (
-        <>
+        <div className="actions">
           <label>
             Schedule date
             <input
@@ -123,17 +214,10 @@ export function WorkspaceChat({
                 ))}
             </select>
           </label>
-        </>
+        </div>
       )}
-      <div className="actions">
-        {(student
-          ? ["My next lesson", "My package balance", "Find availability"]
-          : [
-              "My teaching schedule",
-              "This week’s lesson summary",
-              "Selected student’s history",
-            ]
-        ).map((q) => (
+      <div className="actions chips">
+        {prompts.map((q) => (
           <button
             key={q}
             type="button"
@@ -144,78 +228,60 @@ export function WorkspaceChat({
           </button>
         ))}
       </div>
+      <div className="transcript" aria-live="polite">
+        {turns.length === 0 && (
+          <div className="bubble">
+            <p>
+              Ask a question below, or use a quick prompt to get started.
+            </p>
+          </div>
+        )}
+        {turns.map((turn) => (
+          <div key={turn.id}>
+            <div className="bubble question">
+              <p>{turn.question}</p>
+            </div>
+            {turn.error ? (
+              <div className="bubble" role="alert">
+                <p>{turn.error}</p>
+              </div>
+            ) : turn.reply ? (
+              <div className="bubble">
+                <ReplyBody
+                  reply={turn.reply}
+                  onBook={onBook}
+                  onSchedule={onSchedule}
+                />
+              </div>
+            ) : (
+              <div className="bubble">
+                <p>Looking up records…</p>
+              </div>
+            )}
+          </div>
+        ))}
+        <div ref={endRef} />
+      </div>
       <form
-        className="form"
+        className="ask"
         onSubmit={(e) => {
           e.preventDefault()
           void send(question)
         }}
       >
-        <label>
-          Question{" "}
-          <input
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            required
-            maxLength={400}
-          />
-        </label>
-        <button className="primary" disabled={busy}>
-          {busy ? "Looking up records…" : error ? "Retry" : "Ask"}
+        <input
+          value={question}
+          onChange={(e) => setQuestion(e.target.value)}
+          placeholder="Ask a question"
+          aria-label="Question"
+          required
+          maxLength={400}
+          disabled={busy}
+        />
+        <button className="primary" disabled={busy || !question.trim()}>
+          {busy ? "Sending…" : "Send"}
         </button>
       </form>
-      {error && <p role="alert">{error}</p>}
-      {reply && (
-        <div role="status">
-          <p>{reply.message}</p>
-          {reply.retrievedAt && (
-            <small>
-              Retrieved {stamp(Date.parse(reply.retrievedAt))} Pacific
-            </small>
-          )}
-          {reply.rows.map((row, i) => (
-            <dl className="card" key={i}>
-              {Object.entries(row)
-                .filter(([key, value]) => !key.endsWith("_id") && value != null)
-                .map(([key, value]) => (
-                  <div className="line" key={key}>
-                    <dt>{key.replaceAll("_", " ")}</dt>
-                    <dd>
-                      {key.endsWith("_at")
-                        ? stamp(Date.parse(String(value))) + " Pacific"
-                        : String(value)}
-                    </dd>
-                  </div>
-                ))}
-              {reply.operation === "find_available_slots" && (
-                <button
-                  onClick={() => {
-                    const start = Date.parse(String(row.start_at))
-                    const time = new Intl.DateTimeFormat("en-GB", {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                      hourCycle: "h23",
-                      timeZone: "America/Vancouver",
-                    }).format(start)
-                    onBook({
-                      staff: "staff:" + row.instructor_id,
-                      service: String(row.service_id),
-                      date: day(start),
-                      time,
-                    })
-                  }}
-                >
-                  Review booking
-                </button>
-              )}
-            </dl>
-          ))}
-          {reply.rows.length > 0 &&
-            reply.operation !== "find_available_slots" && (
-              <button onClick={onSchedule}>Open records</button>
-            )}
-        </div>
-      )}
     </article>
   )
 }
@@ -227,18 +293,28 @@ export function PublicAssistant({
 }) {
   const [question, setQuestion] = useState("")
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState("")
-  const [reply, setReply] = useState<Reply>()
+  const [turns, setTurns] = useState<ChatTurn[]>([])
+  const endRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" })
+  }, [turns, busy])
   async function send(value: string) {
-    if (!value.trim() || busy) return
+    const text = value.trim()
+    if (!text || busy) return
+    const id = String(Date.now())
     setBusy(true)
-    setError("")
-    setReply(undefined)
-    setQuestion(value)
+    setQuestion("")
+    setTurns((prev) => [...prev, { id, question: text }])
     try {
-      setReply(await call("public-chat", "", { question: value }))
+      const reply = await call<Reply>("public-chat", "", { question: text })
+      setTurns((prev) =>
+        prev.map((turn) => (turn.id === id ? { ...turn, reply } : turn)),
+      )
     } catch (e) {
-      setError((e as Error).message)
+      const error = (e as Error).message
+      setTurns((prev) =>
+        prev.map((turn) => (turn.id === id ? { ...turn, error } : turn)),
+      )
     } finally {
       setBusy(false)
     }
@@ -247,10 +323,10 @@ export function PublicAssistant({
     <article className="card chat">
       <h3>School Assistant</h3>
       <p>
-        Ask about hours, services, prices, or policies. <a href="/login">Sign
-        in</a> for help with your records.
+        Ask about hours, services, prices, or policies.{" "}
+        <a href="/login">Sign in</a> for help with your records.
       </p>
-      <div className="actions">
+      <div className="actions chips">
         {["Services and prices", "Hours", "Policies"].map((topic) => (
           <button
             key={topic}
@@ -262,53 +338,54 @@ export function PublicAssistant({
           </button>
         ))}
       </div>
+      <div className="transcript" aria-live="polite">
+        {turns.length === 0 && (
+          <div className="bubble">
+            <p>Ask about school hours, prices, packages, or policies.</p>
+          </div>
+        )}
+        {turns.map((turn) => (
+          <div key={turn.id}>
+            <div className="bubble question">
+              <p>{turn.question}</p>
+            </div>
+            {turn.error ? (
+              <div className="bubble" role="alert">
+                <p>{turn.error}</p>
+              </div>
+            ) : turn.reply ? (
+              <div className="bubble">
+                <ReplyBody reply={turn.reply} moneyPrices />
+              </div>
+            ) : (
+              <div className="bubble">
+                <p>Looking up records…</p>
+              </div>
+            )}
+          </div>
+        ))}
+        <div ref={endRef} />
+      </div>
       <form
-        className="form"
+        className="ask"
         onSubmit={(e) => {
           e.preventDefault()
           void send(question)
         }}
       >
-        <label>
-          Question{" "}
-          <input
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            required
-            maxLength={400}
-          />
-        </label>
-        <button className="primary" disabled={busy}>
-          {busy ? "Looking up records…" : error ? "Retry" : "Ask"}
+        <input
+          value={question}
+          onChange={(e) => setQuestion(e.target.value)}
+          placeholder="Ask a question"
+          aria-label="Question"
+          required
+          maxLength={400}
+          disabled={busy}
+        />
+        <button className="primary" disabled={busy || !question.trim()}>
+          {busy ? "Sending…" : "Send"}
         </button>
       </form>
-      {error && <p role="alert">{error}</p>}
-      {reply && (
-        <div role="status">
-          <p>{reply.message}</p>
-          {reply.retrievedAt && (
-            <small>
-              Retrieved {stamp(Date.parse(reply.retrievedAt))} Pacific
-            </small>
-          )}
-          {reply.rows.map((row, i) => (
-            <dl className="card" key={i}>
-              {Object.entries(row)
-                .filter(([key, value]) => !key.endsWith("_id") && value != null)
-                .map(([key, value]) => (
-                  <div className="line" key={key}>
-                    <dt>{key.replaceAll("_", " ")}</dt>
-                    <dd>
-                      {key === "base_price" || key === "package_price"
-                        ? money(Number(value))
-                        : String(value)}
-                    </dd>
-                  </div>
-                ))}
-            </dl>
-          ))}
-        </div>
-      )}
     </article>
   )
 }

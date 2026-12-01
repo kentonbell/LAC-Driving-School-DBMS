@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="408" viewBox="0 0 1200 408" role="img" aria-labelledby="title desc">
+  <title id="title">L.A.C. application architecture</title>
+  <desc id="desc">A React browser frontend communicates over HTTPS with a Cloudflare Worker API. The Worker authenticates and scopes database operations in Neon Postgres, and optionally asks Gemini to select a supported read-only operation.</desc>
+  <defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M1 1L6 4L1 7" fill="none" stroke="#a6d9d8" stroke-width="1.5"/></marker><marker id="arrow-start" markerWidth="8" markerHeight="8" refX="1" refY="4" orient="auto"><path d="M6 1L1 4L6 7" fill="none" stroke="#a6d9d8" stroke-width="1.5"/></marker></defs>
+  <rect width="1200" height="408" rx="20" fill="#183e34"/>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <text x="36" y="39" font-size="11" font-weight="700" letter-spacing="2" fill="#c4e782">UNDER THE HOOD</text>
+    <text x="36" y="77" font-size="27" font-weight="700" letter-spacing="-.6" fill="#fbf8ee">Three layers. One school.</text>
+    <g fill="none" stroke="#a6d9d8" stroke-width="2" marker-start="url(#arrow-start)" marker-end="url(#arrow)">
+      <path d="M326 193H448"/>
+      <path d="M752 193H874"/>
+    </g>
+    <g fill="#a6d9d8" font-size="12" text-anchor="middle">
+      <text x="388" y="173">HTTPS</text>
+      <text x="812" y="173">SQL</text>
+    </g>
+    <g transform="translate(36 113)">
+      <rect width="282" height="157" rx="12" fill="#fbf8ee"/>
+      <text x="22" y="31" font-size="10" font-weight="700" letter-spacing="1.6" fill="#4c6159">01 / BROWSER</text>
+      <text x="22" y="65" font-size="24" font-weight="700" fill="#172d29">React + Vite</text>
+      <text x="22" y="96" font-size="14" fill="#4c6159">Public website · Booking</text>
+      <text x="22" y="119" font-size="14" fill="#4c6159">Student, staff, and admin views</text>
+      <rect x="22" y="134" width="36" height="4" rx="2" fill="#c4e782"/>
+    </g>
+    <g transform="translate(458 113)">
+      <rect width="284" height="157" rx="12" fill="#c4e782"/>
+      <text x="22" y="31" font-size="10" font-weight="700" letter-spacing="1.6" fill="#183e34">02 / API</text>
+      <text x="22" y="65" font-size="24" font-weight="700" fill="#172d29">Cloudflare Worker</text>
+      <text x="22" y="96" font-size="14" fill="#183e34">Sessions · Permissions · Actions</text>
+      <text x="22" y="119" font-size="14" fill="#183e34">Role-scoped reads and writes</text>
+      <rect x="22" y="134" width="36" height="4" rx="2" fill="#183e34"/>
+    </g>
+    <g transform="translate(884 113)">
+      <rect width="280" height="157" rx="12" fill="#fbf8ee"/>
+      <text x="22" y="31" font-size="10" font-weight="700" letter-spacing="1.6" fill="#4c6159">03 / DATABASE</text>
+      <text x="22" y="65" font-size="24" font-weight="700" fill="#172d29">Neon Postgres</text>
+      <text x="22" y="96" font-size="14" fill="#4c6159">Records · Constraints · Reports</text>
+      <text x="22" y="119" font-size="14" fill="#4c6159">Transactional booking operations</text>
+      <rect x="22" y="134" width="36" height="4" rx="2" fill="#a6d9d8"/>
+    </g>
+    <path d="M600 270V307" fill="none" stroke="#a6d9d8" stroke-width="2" stroke-dasharray="5 5" marker-end="url(#arrow)"/>
+    <rect x="350" y="315" width="500" height="55" rx="10" fill="#245044" stroke="#56776a"/>
+    <text x="374" y="338" font-size="14" font-weight="700" fill="#fbf8ee">Gemini / optional assistant</text>
+    <text x="374" y="357" font-size="12" fill="#d7e5d9">Selects a supported read-only operation; access stays server-controlled.</text>
+  </g>
+</svg>

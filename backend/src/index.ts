@@ -45,6 +45,66 @@ const deny = () => {
 	throw new HTTP(403, 'This operation is outside your account permissions.');
 };
 
+const digestText = async (value: string) =>
+	Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))), (x) =>
+		x.toString(16).padStart(2, '0'),
+	).join('');
+
+async function schoolInformation(sql: SQL) {
+	return [
+		{ hours: 'Monday–Friday 9 AM–6 PM · Saturday–Sunday 10 AM–5 PM Pacific' },
+		...(await sql`SELECT service_name,base_price,duration_minutes FROM service WHERE is_active ORDER BY service_id`),
+		...(await sql`SELECT package_name,number_of_lessons,package_price FROM package WHERE is_active ORDER BY package_id`),
+		...policies.map(([policy, details]) => ({ policy, details })),
+	];
+}
+
+async function chooseAssistantOp(
+	env: Bindings,
+	question: string,
+	choices: Record<string, string>,
+	prompt: string,
+) {
+	if (!env.GEMINI_API_KEY || !env.GEMINI_MODEL) throw new HTTP(503, 'The assistant is unavailable. Your booking screens still work.');
+	const model = env.GEMINI_MODEL;
+	if (!/^[a-z\d.-]+$/i.test(model)) throw new HTTP(503, 'The assistant is unavailable.');
+	const reply = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+		method: 'POST',
+		headers: {
+			'content-type': 'application/json',
+			'x-goog-api-key': env.GEMINI_API_KEY,
+		},
+		signal: AbortSignal.timeout(12000),
+		body: JSON.stringify({
+			systemInstruction: { parts: [{ text: prompt }] },
+			contents: [{ parts: [{ text: question }] }],
+			tools: [
+				{
+					functionDeclarations: Object.entries(choices).map(([name, description]) => ({
+						name,
+						description,
+						parameters: { type: 'OBJECT', properties: {} },
+					})),
+				},
+			],
+			toolConfig: { functionCallingConfig: { mode: 'ANY' } },
+			generationConfig: { maxOutputTokens: 180 },
+		}),
+	});
+	if (!reply.ok) {
+		const errorBody = await reply.text();
+		console.error('GEMINI API ERROR:', { status: reply.status, body: errorBody });
+		throw new HTTP(503, 'The assistant is unavailable. Please retry.');
+	}
+	const parts = (
+		(await reply.json()) as {
+			candidates?: { content?: { parts?: { functionCall?: { name: string } }[] } }[];
+		}
+	).candidates?.[0]?.content?.parts;
+	return parts?.find((x) => x.functionCall)?.functionCall?.name;
+}
+
+
 async function authenticate(req: Request, sql: SQL): Promise<User> {
 	const token = req.headers.get('Authorization')?.match(/^Bearer ([a-f\d]{64})$/)?.[1] ?? unauthorized();
 	const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))), (x) =>
@@ -103,7 +163,6 @@ async function availability(sql: SQL, u: User, service: unknown, date: unknown) 
  ORDER BY start_at,staff LIMIT 60`;
 }
 async function chat(req: Request, sql: SQL, u: User, env: Bindings) {
-	if (!env.GEMINI_API_KEY || !env.GEMINI_MODEL) throw new HTTP(503, 'The assistant is unavailable. Your booking screens still work.');
 	const { question, student, date, service } = await input(req);
 	if (typeof question !== 'string' || !question.trim() || question.length > 400) return bad('Enter a question up to 400 characters.');
 	const quota = await sql`INSERT INTO portal_chat_quota(user_id,local_day,requests)
@@ -127,20 +186,13 @@ async function chat(req: Request, sql: SQL, u: User, env: Bindings) {
 			get_assigned_student_history: 'History for a student explicitly selected in the app',
 		});
 	if (u.role === 'admin') choices.follow_up = 'Students with unused entitlement and no upcoming lesson';
-	const model = env.GEMINI_MODEL;
-	if (!/^[a-z\d.-]+$/i.test(model)) throw new HTTP(503, 'The assistant is unavailable.');
-	const reply = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
-		method: 'POST',
-		headers: {
-			'content-type': 'application/json',
-			'x-goog-api-key': env.GEMINI_API_KEY,
-		},
-		signal: AbortSignal.timeout(12000),
-		body: JSON.stringify({
-			systemInstruction: {
-				parts: [
-					{
-						text: `You are the L.A.C. Driving School assistant.
+	let op: string | undefined;
+	try {
+		op = await chooseAssistantOp(
+			env,
+			question,
+			choices,
+			`You are the L.A.C. Driving School assistant.
 Select exactly one appropriate read-only function for the user's question.
 
 Function selection rules:
@@ -154,36 +206,12 @@ Use only functions that are provided in the available tools.
 The application supplies the selected date and student separately.
 Never invent records, change bookings, or reveal unauthorized information.
 Ask for clarification only when the user's intention is genuinely unclear.`,
-					},
-				],
-			},
-			contents: [{ parts: [{ text: question }] }],
-			tools: [
-				{
-					functionDeclarations: Object.entries(choices).map(([name, description]) => ({ name, description })),
-				},
-			],
-			generationConfig: { maxOutputTokens: 180 },
-		}),
-	});
-	if (!reply.ok) {
-    const errorBody = await reply.text();
-
-    console.error('GEMINI API ERROR:', {
-        status: reply.status,
-        body: errorBody,
-    });
-
-    throw new HTTP(503, 'The assistant is unavailable. Please retry.');
-}
-	const parts = (
-		(await reply.json()) as {
-			candidates?: {
-				content?: { parts?: { functionCall?: { name: string } }[] };
-			}[];
-		}
-	).candidates?.[0]?.content?.parts;
-	const op = parts?.find((x) => x.functionCall)?.functionCall?.name;
+		);
+	} catch (error) {
+		await sql`UPDATE portal_chat_quota SET requests=requests-1
+      WHERE user_id=${u.user_id} AND local_day=(now() AT TIME ZONE ${weekday})::date AND requests>0`;
+		throw error;
+	}
 	if (!op || !Object.hasOwn(choices, op))
 		return {
 			message: 'Could you clarify which bookings, dates, package or school information you want?',
@@ -219,13 +247,7 @@ Ask for clarification only when the user's intention is genuinely unclear.`,
       WHERE a.student_id=${student}::bigint AND (${u.role}='admin' OR s.instructor_id=${u.instructor_id}::bigint)
       AND s.end_at<now() ORDER BY s.start_at DESC LIMIT 20`;
 	} else if (op === 'follow_up') rows = await sql`SELECT first_name,last_name FROM students_needing_follow_up ORDER BY last_name LIMIT 20`;
-	else
-		rows = [
-			{ hours: 'Monday–Friday 9 AM–6 PM · Saturday–Sunday 10 AM–5 PM Pacific' },
-			...(await sql`SELECT service_name,base_price,duration_minutes FROM service WHERE is_active ORDER BY service_id`),
-			...(await sql`SELECT package_name,number_of_lessons,package_price FROM package WHERE is_active ORDER BY package_id`),
-			...policies.map(([policy, details]) => ({ policy, details })),
-		];
+	else rows = await schoolInformation(sql);
 	return {
 		operation: op,
 		message: rows.length ? 'Here are the matching records.' : 'No matching records found.',
@@ -233,6 +255,50 @@ Ask for clarification only when the user's intention is genuinely unclear.`,
 		retrievedAt: new Date().toISOString(),
 	};
 }
+
+async function publicChat(req: Request, sql: SQL, env: Bindings) {
+	const { question } = await input(req);
+	if (typeof question !== 'string' || !question.trim() || question.length > 400) return bad('Enter a question up to 400 characters.');
+	const client = req.headers.get('CF-Connecting-IP') ?? 'local';
+	const clientKey = await digestText(client);
+	const quota = await sql`INSERT INTO public_chat_quota(client_key,local_day,requests)
+ VALUES(${clientKey},(now() AT TIME ZONE ${weekday})::date,1)
+ ON CONFLICT(client_key,local_day) DO UPDATE SET requests=public_chat_quota.requests+1
+ WHERE public_chat_quota.requests<10 RETURNING requests`;
+	if (!quota.length) throw new HTTP(429, 'Daily assistant limit reached.');
+	const choices = {
+		school_information: 'Public school hours, services, prices or policies',
+	};
+	let op: string | undefined;
+	try {
+		op = await chooseAssistantOp(
+			env,
+			question,
+			choices,
+			`You are the L.A.C. Driving School public assistant.
+Select the school_information function for questions about hours, services, prices, packages, or policies.
+Use only that function. Never invent private student or staff records.
+Ask for clarification only when the user's intention is genuinely unclear.`,
+		);
+	} catch (error) {
+		await sql`UPDATE public_chat_quota SET requests=requests-1
+      WHERE client_key=${clientKey} AND local_day=(now() AT TIME ZONE ${weekday})::date AND requests>0`;
+		throw error;
+	}
+	if (op !== 'school_information')
+		return {
+			message: 'Ask about school hours, services, prices, packages, or policies. Sign in for help with your records.',
+			rows: [],
+		};
+	const rows = await schoolInformation(sql);
+	return {
+		operation: op,
+		message: rows.length ? 'Here are the matching records.' : 'No matching records found.',
+		rows,
+		retrievedAt: new Date().toISOString(),
+	};
+}
+
 export default {
 	async fetch(req: Request, env: Bindings): Promise<Response> {
 		const origin = req.headers.get('Origin');
@@ -285,6 +351,7 @@ export default {
 		if (!env.DATABASE_URL) return json({ error: 'Live portal is not configured.' }, 503);
 		try {
 			const sql = neon(env.DATABASE_URL);
+			if (url.pathname === '/api/public-chat' && req.method === 'POST') return json(await publicChat(req, sql, env));
 			if (url.pathname === '/api/auth/login' && req.method === 'POST')
 				return json(await login(sql, await input(req), req.headers.get('CF-Connecting-IP') ?? 'local'));
 			if (url.pathname === '/api/auth/register' && req.method === 'POST')

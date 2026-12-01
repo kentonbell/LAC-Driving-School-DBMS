@@ -133,3 +133,18 @@ database after the demo migration to exercise the SQL workflows.
 ## Email/password sign-in
 
 Apply `login.sql` after the four application migrations, then follow [login setup](../../docs/login.md). The login migration adds credentials, sessions, and attempt limits without changing student or lesson history.
+
+For the requested administrator account, run `admin-login.sql` after `login.sql`.
+It creates or resets `admin@lac.com` with the supplied password, stores a salted
+bcrypt hash, and revokes previous sessions for that account. Rerunning resets
+the same administrator rather than creating duplicates. It refuses to take over
+an email or administrator identifier assigned to a non-admin account.
+
+From the repository root:
+
+```sh
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/database/admin-login.sql
+```
+
+Sign-in accepts this SQL-provisioned password. Creating or resetting passwords
+through the app or interactive setup still requires at least 12 characters.

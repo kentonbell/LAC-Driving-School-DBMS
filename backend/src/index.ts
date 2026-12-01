@@ -1,4 +1,4 @@
-import { AuthError, digest, login, setLogin } from './auth';
+import { AuthError, digest, login, register, setLogin } from './auth';
 import { pickupAddresses, workspace, workspaceSlots } from './workspace';
 import { neon } from '@neondatabase/serverless';
 import { pickups, policies, services } from '../../frontend/src/catalog';
@@ -287,6 +287,8 @@ export default {
 			const sql = neon(env.DATABASE_URL);
 			if (url.pathname === '/api/auth/login' && req.method === 'POST')
 				return json(await login(sql, await input(req), req.headers.get('CF-Connecting-IP') ?? 'local'));
+			if (url.pathname === '/api/auth/register' && req.method === 'POST')
+				return json(await register(sql, await input(req), req.headers.get('CF-Connecting-IP') ?? 'local'), 201);
 			// Sign-out is idempotent, including already expired or reset sessions.
 			if (url.pathname === '/api/auth/logout' && req.method === 'POST') {
 				const token = req.headers.get('Authorization')?.match(/^Bearer ([a-f\d]{64})$/)?.[1];

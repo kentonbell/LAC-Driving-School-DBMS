@@ -1,7 +1,8 @@
 import { InstallHelp, installPlatform } from "./InstallHelp"
 import { useEffect, useState, type MouseEvent } from "react"
 import { services, packages, pickups, policies, money } from "./catalog"
-import { Live, LiveSignIn } from "./Live"
+import { Live } from "./Live"
+import { Auth } from "./Auth"
 import { apiOrigin, call, type LiveUser } from "./api"
 import { PublicAssistant } from "./WorkspaceChat"
 import { AssistantButton } from "./WorkspaceActions"
@@ -18,6 +19,7 @@ const routes = [
   "book",
   "portal",
   "login",
+  "register",
   "policies",
 ]
 const legacyRoute = () =>
@@ -114,6 +116,10 @@ export default function App() {
     </>
   )
   const portal = page === "portal" || page === "book"
+  const authPage = page === "login" || page === "register" || (portal && !live)
+  const bookingIntent =
+    page === "book" ||
+    new URLSearchParams(location.search).get("next") === "book"
   const workspaceUser = portal ? live?.user : undefined
   const [installOpen, setInstallOpen] = useState(false)
   const platform = installPlatform()
@@ -189,6 +195,10 @@ export default function App() {
                 </button>
               )}
             </div>
+          ) : authPage ? (
+            <a href="/" className="auth-back">
+              ← Back to website
+            </a>
           ) : (
             <>
               {" "}
@@ -490,26 +500,16 @@ export default function App() {
             </section>
           </section>
         )}
-        {(page === "login" || (portal && !live)) && (
-          <section className="wrap section narrow">
-            <div className="eyebrow">
-              <i /> L.A.C. PORTAL
-            </div>
-            <h2>
-              {page === "book" ? "Book a driving lesson." : "Welcome back."}
-            </h2>
-            {apiOrigin && (
-              <LiveSignIn
-                enter={(token, user) => {
-                  setLive({ token, user })
-                  navigate(page === "book" ? "/book" : "/portal")
-                }}
-              />
-            )}
-            {!apiOrigin && (
-              <p>School sign-in is unavailable on this deployment.</p>
-            )}
-          </section>
+        {authPage && (
+          <Auth
+            key={page}
+            register={page === "register"}
+            booking={bookingIntent}
+            enter={(token, user) => {
+              setLive({ token, user })
+              navigate(bookingIntent ? "/book" : "/portal")
+            }}
+          />
         )}
         {portal && live && (
           <Live
@@ -541,7 +541,7 @@ export default function App() {
           </div>
         </div>
       </footer>
-      {!portal && (
+      {!portal && !authPage && (
         <div className="floating-chat">
           {chat && <PublicAssistant services={listedServices} />}
           <AssistantButton onClick={() => setChat(!chat)} expanded={chat} />

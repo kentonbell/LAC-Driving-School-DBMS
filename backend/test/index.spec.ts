@@ -2,6 +2,27 @@ import { describe, it, expect, vi } from 'vitest';
 import worker from '../src/index';
 
 describe('Worker boundary', () => {
+	it('sends parameterless Gemini tools and returns public school information', async () => {
+		const fetch = vi.fn(async (url: string, init: RequestInit) => {
+			if (String(url).includes('generativelanguage.googleapis.com')) {
+				const body = JSON.parse(init.body as string);
+				expect(body.tools[0].functionDeclarations).toEqual([
+					{ name: 'school_information', description: 'Public school hours, services, prices or policies' },
+				]);
+				return Response.json({ candidates: [{ content: { parts: [{ functionCall: { name: 'school_information' } }] } }] });
+			}
+			return Response.json({ fields: [{ name: 'requests', dataTypeID: 23 }], rows: [['1']] });
+		});
+		vi.stubGlobal('fetch', fetch);
+		try {
+			const response = await worker.fetch(new Request('https://lac.example/api/public-chat', {
+				method: 'POST', body: JSON.stringify({ question: 'What are your hours?' }),
+			}), { DATABASE_URL: 'postgresql://fake:fake@example.test/fake', GEMINI_API_KEY: 'test-key', GEMINI_MODEL: 'test-model' });
+			expect(response.status).toBe(200);
+			expect(await response.json()).toMatchObject({ operation: 'school_information', rows: expect.arrayContaining([expect.objectContaining({ hours: expect.any(String) })]) });
+			expect(fetch).toHaveBeenCalledTimes(4);
+		} finally { vi.unstubAllGlobals(); }
+	});
 	it('returns a new student session from public registration', async () => {
 		const fetch = vi.fn()
 			.mockResolvedValueOnce(Response.json({fields:[],rows:[]}))

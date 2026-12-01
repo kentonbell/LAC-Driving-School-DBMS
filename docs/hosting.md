@@ -93,7 +93,7 @@ You can do all database setup in your browser. You do not need to install Postgr
    | --- | --- | --- |
    | 1 | [schema.sql](../backend/database/schema.sql) | Core tables and constraints |
    | 2 | [portal.sql](../backend/database/portal.sql) | Access codes and staff roles |
-| 2b | [public-chat.sql](../backend/database/public-chat.sql) | Homepage assistant daily limits |
+| 2b | [public-chat.sql](../backend/database/public-chat.sql) | Legacy assistant quota table (optional; no longer used) |
    | 3 | [workspace.sql](../backend/database/workspace.sql) | Approvals, group sessions, attendance, and payments |
    | 4 | [catalog.sql](../backend/database/catalog.sql) | Lesson services and package prices |
    | 5 | [demo.sql](../backend/database/demo.sql) | Demo populate and empty operations |

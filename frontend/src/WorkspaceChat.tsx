@@ -3,7 +3,6 @@ import { call } from "./api"
 import {
   day,
   stamp,
-  money,
   type services as schoolServices,
 } from "./catalog"
 import { teaching, type Person, type State } from "./domain"
@@ -31,36 +30,16 @@ function ReplyBody({
   reply,
   onBook,
   onSchedule,
-  moneyPrices = false,
 }: {
   reply: Reply
   onBook?: (prefill: BookingPrefill) => void
   onSchedule?: () => void
-  moneyPrices?: boolean
 }) {
   return (
     <>
       <p>{reply.message}</p>
-      {reply.retrievedAt && (
-        <small>Retrieved {stamp(Date.parse(reply.retrievedAt))} Pacific</small>
-      )}
       {reply.rows.map((row, i) => (
-        <dl className="card" key={i}>
-          {Object.entries(row)
-            .filter(([key, value]) => !key.endsWith("_id") && value != null)
-            .map(([key, value]) => (
-              <div className="line" key={key}>
-                <dt>{key.replaceAll("_", " ")}</dt>
-                <dd>
-                  {key.endsWith("_at")
-                    ? stamp(Date.parse(String(value))) + " Pacific"
-                    : moneyPrices &&
-                        (key === "base_price" || key === "package_price")
-                      ? money(Number(value))
-                      : String(value)}
-                </dd>
-              </div>
-            ))}
+        <div key={i}>
           {reply.operation === "find_available_slots" && onBook && (
             <button
               type="button"
@@ -80,12 +59,12 @@ function ReplyBody({
                 })
               }}
             >
-              Review booking
+              Review booking · {stamp(Date.parse(String(row.start_at)))} Pacific
             </button>
           )}
-        </dl>
+        </div>
       ))}
-      {reply.rows.length > 0 &&
+      {reply.operation && reply.operation !== "school_information" &&
         reply.operation !== "find_available_slots" &&
         onSchedule && (
           <button type="button" onClick={onSchedule}>
@@ -355,7 +334,7 @@ export function PublicAssistant({
               </div>
             ) : turn.reply ? (
               <div className="bubble">
-                <ReplyBody reply={turn.reply} moneyPrices />
+                <ReplyBody reply={turn.reply} />
               </div>
             ) : (
               <div className="bubble">

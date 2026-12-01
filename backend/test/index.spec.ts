@@ -1,7 +1,33 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import worker from '../src/index';
 
 describe('Worker boundary', () => {
+	it('returns a new student session from public registration', async () => {
+		const fetch = vi.fn()
+			.mockResolvedValueOnce(Response.json({fields:[],rows:[]}))
+			.mockResolvedValueOnce(Response.json({
+				fields: ['id','role','name'].map(name => ({name,dataTypeID:25})),
+				rows:[['4','student','Alex Learner']],
+			}));
+		vi.stubGlobal('fetch', fetch);
+		try {
+			const response = await worker.fetch(new Request('https://lac.example/api/auth/register', {
+				method:'POST', headers:{'Content-Type':'application/json','Origin':'https://lac.example'},
+				body:JSON.stringify({firstName:'Alex',lastName:'Learner',email:'alex@example.test',password:'a long password',role:'admin'}),
+			}), {DATABASE_URL:'postgresql://fake:fake@example.test/fake',FRONTEND_ORIGIN:'https://lac.example'});
+			expect(response.status).toBe(201);
+			expect(response.headers.get('cache-control')).toBe('no-store');
+			expect(await response.json()).toEqual({token:expect.stringMatching(/^[a-f0-9]{64}$/),user:{id:'4',role:'student',name:'Alex Learner'}});
+			expect(fetch).toHaveBeenCalledTimes(2);
+		} finally { vi.unstubAllGlobals(); }
+	});
+	it('validates public registration input without requiring a session', async () => {
+		const response = await worker.fetch(new Request('https://lac.example/api/auth/register', {
+			method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({firstName:'',email:'invalid'}),
+		}), {DATABASE_URL:'postgresql://fake:fake@example.test/fake'});
+		expect(response.status).toBe(400);
+		expect(await response.json()).toEqual({error:'Enter your first and last name, up to 100 characters each.'});
+	});
 	it('validates login input before attempting database access', async () => {
 		const response = await worker.fetch(new Request('https://lac.example/api/auth/login', {
 			method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({email:'invalid', password:'long password'}),

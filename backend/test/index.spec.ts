@@ -2,10 +2,42 @@ import { describe, it, expect, vi } from 'vitest';
 import worker from '../src/index';
 
 describe('Worker boundary', () => {
+    it('answers signed-in questions in prose without reading or writing daily quotas', async () => {
+        const fetch = vi.fn(async (url: string, init: RequestInit) => {
+            const body = JSON.parse(init.body as string);
+            if (String(url).includes('generativelanguage')) {
+                return Response.json({candidates:[{content:{parts: body.tools
+                    ? [{functionCall:{name:'get_my_package_balance'}}]
+                    : [{text:'You have four lessons remaining in your package.'}]}}]});
+            }
+            expect(body.query).not.toContain('chat_quota');
+            if (body.query.includes('login_session')) return Response.json({
+                fields:['user_id','student_id','instructor_id','role','name'].map(name=>({name,dataTypeID:25})),
+                rows:[['2','5',null,'student','Test Student']],
+            });
+            return Response.json({fields:[{name:'remaining_lessons',dataTypeID:23}], rows:[['4']]});
+        });
+        vi.stubGlobal('fetch', fetch);
+        try {
+            for (let attempt = 0; attempt < 11; attempt++) {
+                const response = await worker.fetch(new Request('https://lac.example/api/chat', {
+                    method:'POST', headers:{Authorization:'Bearer '+'a'.repeat(64)},
+                    body:JSON.stringify({question:'My package balance'}),
+                }), {DATABASE_URL:'postgresql://fake:fake@example.test/fake',GEMINI_API_KEY:'test',GEMINI_MODEL:'test'});
+                expect(response.status).toBe(200);
+                expect(await response.json()).toMatchObject({message:'You have four lessons remaining in your package.',rows:[]});
+            }
+        } finally { vi.unstubAllGlobals(); }
+    });
+
 	it('sends parameterless Gemini tools and returns public school information', async () => {
 		const fetch = vi.fn(async (url: string, init: RequestInit) => {
 			if (String(url).includes('generativelanguage.googleapis.com')) {
 				const body = JSON.parse(init.body as string);
+                if (!body.tools) {
+                    expect(JSON.parse(body.contents[0].parts[0].text).facts).toEqual(expect.arrayContaining([expect.objectContaining({hours: expect.any(String)})]));
+                    return Response.json({ candidates: [{ content: { parts: [{ text: 'We are open weekdays 9 AM–6 PM and weekends 10 AM–5 PM Pacific.' }] } }] });
+                }
 				expect(body.tools[0].functionDeclarations).toEqual([
 					{ name: 'school_information', description: 'Public school hours, services, prices or policies' },
 				]);
@@ -15,12 +47,15 @@ describe('Worker boundary', () => {
 		});
 		vi.stubGlobal('fetch', fetch);
 		try {
-			const response = await worker.fetch(new Request('https://lac.example/api/public-chat', {
+			for (let attempt = 0; attempt < 11; attempt++) {
+            const response = await worker.fetch(new Request('https://lac.example/api/public-chat', {
 				method: 'POST', body: JSON.stringify({ question: 'What are your hours?' }),
 			}), { DATABASE_URL: 'postgresql://fake:fake@example.test/fake', GEMINI_API_KEY: 'test-key', GEMINI_MODEL: 'test-model' });
 			expect(response.status).toBe(200);
-			expect(await response.json()).toMatchObject({ operation: 'school_information', rows: expect.arrayContaining([expect.objectContaining({ hours: expect.any(String) })]) });
-			expect(fetch).toHaveBeenCalledTimes(4);
+			expect(await response.json()).toMatchObject({ operation: 'school_information', rows: [], message: 'We are open weekdays 9 AM–6 PM and weekends 10 AM–5 PM Pacific.' });
+			}
+            expect(fetch).toHaveBeenCalledTimes(44);
+            expect(fetch.mock.calls.filter(([url]) => !String(url).includes('generativelanguage')).every(([, init]) => !String(init.body).includes('chat_quota'))).toBe(true);
 		} finally { vi.unstubAllGlobals(); }
 	});
 	it('returns a new student session from public registration', async () => {

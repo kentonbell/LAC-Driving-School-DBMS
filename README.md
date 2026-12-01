@@ -10,7 +10,7 @@
 <p align="center">
   <a href="https://lac.kentonbell.workers.dev">Visit the website ↗</a>
   &nbsp;·&nbsp;
-  <a href="#run-locally">Run locally</a>
+  <a href="docs/demo.md#run-locally">Run locally</a>
   &nbsp;·&nbsp;
   <a href="docs/demo.md">Demo walkthrough</a>
   &nbsp;·&nbsp;
@@ -93,79 +93,6 @@ Passwords use salted bcrypt hashes. Sign-in issues an eight-hour bearer session;
 
 The [login guide](docs/login.md) covers account setup, password requirements, session behavior, and verification.
 
-## Run locally
-
-Use **Node.js 24**, npm, and an empty development PostgreSQL database, such as a dedicated Neon database. Database setup requires permission to create the extensions used by the SQL scripts, including `btree_gist` and `pgcrypto`.
-
-### 1. Install dependencies
-
-```sh
-git clone https://github.com/kentonbell/LAC-Driving-School-DBMS.git
-cd LAC-Driving-School-DBMS
-npm ci --prefix frontend
-npm ci --prefix backend
-```
-
-### 2. Configure the two apps
-
-```sh
-cp frontend/.env.example frontend/.env.local
-cp backend/.dev.vars.example backend/.dev.vars
-```
-
-Edit the files locally:
-
-| File | Variable | Local value / purpose |
-| --- | --- | --- |
-| `frontend/.env.local` | `VITE_API_URL` | `http://localhost:8787` |
-| `backend/.dev.vars` | `DATABASE_URL` | Your development database connection string. |
-| `backend/.dev.vars` | `FRONTEND_ORIGIN` | `http://localhost:5173` |
-| `backend/.dev.vars` | `ENABLE_DEMO_DATA` | `false`; set to `true` only for a dedicated demo database. |
-| `backend/.dev.vars` | `GEMINI_API_KEY`, `GEMINI_MODEL` | Optional. Remove the placeholder values unless configuring the assistants. |
-
-Keep credentials in these ignored local files. The regular booking and workspace screens work without Gemini.
-
-### 3. Initialize the database
-
-Run these files **once, in order**, against the empty development database. You can paste each file into the Neon SQL Editor, or execute it with `psql -v ON_ERROR_STOP=1 -f <file>` after setting `DATABASE_URL` in your shell. The shell does not automatically load Wrangler's `.dev.vars`.
-
-| Order | SQL file | Purpose |
-| --- | --- | --- |
-| 1 | [`schema.sql`](backend/database/schema.sql) | Core tables, constraints, indexes, and reporting views. |
-| 2 | [`portal.sql`](backend/database/portal.sql) | Application roles and portal foundations. |
-| 3 | [`workspace.sql`](backend/database/workspace.sql) | Booking workflows, group attendance, approvals, and payments. |
-| 4 | [`catalog.sql`](backend/database/catalog.sql) | School services and package pricing. |
-| 5 | [`login.sql`](backend/database/login.sql) | Email/password credentials, sessions, and attempt limits. |
-| Optional | [`public-chat.sql`](backend/database/public-chat.sql) | Anonymous daily limits for the homepage assistant; requires `portal.sql`. |
-| Optional | [`demo.sql`](backend/database/demo.sql) | Populate/empty functions for a dedicated fictional demo. |
-
-These are initialization scripts, not a repeatable migration runner. For an existing database, apply only the missing migrations using the [database](backend/database/README.md) and [login](docs/login.md) guides.
-
-### 4. Create the first administrator
-
-```sh
-cd backend
-node scripts/setup-login.mjs
-```
-
-Enter `admin`, your chosen login email, and a password of at least 12 characters, up to 72 UTF-8 bytes. The script reads the database URL from `.dev.vars` and hides password input.
-
-### 5. Start the API and frontend
-
-From the repository root, run these in separate terminals:
-
-```sh
-# Terminal 1 — API at http://localhost:8787
-npm run dev --prefix backend
-```
-
-```sh
-# Terminal 2 — website at http://localhost:5173
-npm run dev --prefix frontend
-```
-
-Open [localhost:5173](http://localhost:5173), then `/login`. The API exposes `/health` for a basic health check and `/api/catalog` to check the database-backed catalog.
-
 ## Try the school workflows
 
 On a **dedicated demo database**, install `demo.sql`, set `ENABLE_DEMO_DATA=true`, and sign in as an administrator. Open **Demo Data → Populate database** to load fictional students, staff, packages, payments, requests, and bookings. The seeder includes 50 additional weekday bookings in November 2026; select that month to explore them.
@@ -226,7 +153,7 @@ LAC-Driving-School-DBMS/
 | --- | --- |
 | [Database design](backend/database/README.md) | Tables, relationships, package accounting, SQL rules, and fixtures. |
 | [Login setup](docs/login.md) | Administrator provisioning, registration, resets, and session behavior. |
-| [Demo walkthrough](docs/demo.md) | Fictional data setup and a walkthrough across roles. |
+| [Local setup & demo walkthrough](docs/demo.md) | Run locally, initialize the database, and explore fictional data across roles. |
 | [Hosting setup](docs/hosting.md) | Cloudflare and Neon configuration, including alternative Pages instructions. Use the login guide for current email/password setup. |
 | [Deployment follow-up](docs/deployment-next.md) | Frontend/API origin configuration and troubleshooting the existing deployment. |
 | [Project progress](docs/progress.md) | Recorded deployment status and remaining verification work. |

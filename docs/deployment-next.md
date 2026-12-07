@@ -18,3 +18,13 @@ Use **Workers Builds: lac** for the existing Worker site. In Cloudflare, open **
 ## Sign-in shows a red error after submission
 
 Check the frontend build's `VITE_API_URL` before generating another code. It should be a full HTTPS backend origin with no quotes, path, or trailing slash. Open that origin's `/api/catalog` and verify it returns JSON with `services` and `packages`. A site page or a 404 means you need the backend Worker's address. Once you fix the build variable, redeploy and test in a private window. If the backend and frontend are on different origins, the backend's `FRONTEND_ORIGIN` must match the frontend address.
+
+## AI Live shows “The assistant is unavailable (503: UNAVAILABLE)”
+
+This exact message means the backend received HTTP 503 from Gemini. Available AI Studio quota does not guarantee provider capacity. Google has [acknowledged temporary overload for `gemini-3.1-flash-lite`](https://discuss.ai.google.dev/t/gemini-api-do-503-errors-count-towards-the-free-tier-usage-quotas/197843/4), and recommends [exponential backoff with jitter](https://aistudio.google.com/docs/troubleshooting#retry-strategy).
+
+The backend retries HTTP 500, 502, 503, and 504 up to twice with increasing delays and jitter, sharing the original 12-second timeout signal across attempts. This covers both operation selection and answer generation. Invalid-key, missing-model, and quota errors retain their separate messages and are not retried. Persistent provider failure still returns 503 with a readable temporary-outage message.
+
+Deploy the updated `lac-backend` Worker to activate this handling; rebuilding the frontend alone will not apply it. From `backend/`, use `npm run deploy`. To inspect the underlying provider message, run `npx wrangler tail lac-backend --format json`, then send one assistant question. Look for `GEMINI API ERROR` with the model, attempt, status, and provider response body. Keep credentials and private records out of shared logs.
+
+If failures continue after retries, try a different model available to your Google project by changing `GEMINI_MODEL` on `lac-backend`, or retry later. A model change is a separate operational choice; the retry handling does not automatically switch models.

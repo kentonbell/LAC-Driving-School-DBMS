@@ -58,36 +58,56 @@ async function assistantRequest(env: Bindings, payload: Record<string, unknown>)
 	if (!env.GEMINI_API_KEY || !env.GEMINI_MODEL) throw new HTTP(503, 'The assistant is unavailable. Your booking screens still work.');
 	const model = env.GEMINI_MODEL;
 	if (!/^[a-z\d.-]+$/i.test(model)) throw new HTTP(503, 'The assistant is unavailable.');
-	const reply = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
-		method: 'POST',
-		headers: {
-			'content-type': 'application/json',
-			'x-goog-api-key': env.GEMINI_API_KEY,
-		},
-		signal: AbortSignal.timeout(12000),
-		body: JSON.stringify(payload),
-	});
-	if (!reply.ok) {
-		const errorBody = await reply.text();
-		console.error('GEMINI API ERROR:', { status: reply.status, body: errorBody });
-		let detail = '';
+	// Share the original 12-second budget across all attempts. Both assistant stages
+	// are read-only, so a transient provider failure can safely retry this request.
+	const signal = AbortSignal.timeout(12000);
+	const body = JSON.stringify(payload);
+	for (let attempt = 0; attempt < 3; attempt++) {
+		let reply: Response;
 		try {
-			const parsed = JSON.parse(errorBody) as { error?: { message?: string; status?: string } };
-			detail = parsed.error?.status || parsed.error?.message || '';
-		} catch {
-			/* ignore parse errors */
+			reply = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+				method: 'POST',
+				headers: {
+					'content-type': 'application/json',
+					'x-goog-api-key': env.GEMINI_API_KEY,
+				},
+				signal,
+				body,
+			});
+		} catch (error) {
+			console.error('GEMINI REQUEST ERROR:', { model, attempt: attempt + 1, error });
+			throw new HTTP(503, 'The assistant provider could not be reached in time. Please retry.');
 		}
-		if (reply.status === 400 && /API_KEY_INVALID|API key not valid/i.test(errorBody))
-			throw new HTTP(503, 'The assistant API key is invalid. Update GEMINI_API_KEY on the Worker.');
-		if (reply.status === 404 || /not found|NOT_FOUND/i.test(errorBody))
-			throw new HTTP(503, 'The assistant model is unavailable. Check GEMINI_MODEL on the Worker.');
-		if (reply.status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(errorBody))
-			throw new HTTP(503, 'The assistant provider limit was reached. Try again later.');
-		throw new HTTP(503, detail ? `The assistant is unavailable (${reply.status}: ${detail}).` : 'The assistant is unavailable. Please retry.');
+		if (!reply.ok) {
+			const errorBody = await reply.text();
+			console.error('GEMINI API ERROR:', { model, attempt: attempt + 1, status: reply.status, body: errorBody });
+			if ([500, 502, 503, 504].includes(reply.status)) {
+				if (attempt < 2 && !signal.aborted) {
+					await new Promise(resolve => setTimeout(resolve, 500 * 2 ** attempt + Math.random() * 500));
+					continue;
+				}
+				throw new HTTP(503, 'The assistant provider is temporarily unavailable. Please try again in a moment. Your booking screens still work.');
+			}
+			let detail = '';
+			try {
+				const parsed = JSON.parse(errorBody) as { error?: { message?: string; status?: string } };
+				detail = parsed.error?.status || parsed.error?.message || '';
+			} catch {
+				/* ignore parse errors */
+			}
+			if (reply.status === 400 && /API_KEY_INVALID|API key not valid/i.test(errorBody))
+				throw new HTTP(503, 'The assistant API key is invalid. Update GEMINI_API_KEY on the Worker.');
+			if (reply.status === 404 || /not found|NOT_FOUND/i.test(errorBody))
+				throw new HTTP(503, 'The assistant model is unavailable. Check GEMINI_MODEL on the Worker.');
+			if (reply.status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(errorBody))
+				throw new HTTP(503, 'The assistant provider limit was reached. Try again later.');
+			throw new HTTP(503, detail ? `The assistant is unavailable (${reply.status}: ${detail}).` : 'The assistant is unavailable. Please retry.');
+		}
+		return (await reply.json()) as {
+			candidates?: { content?: { parts?: { text?: string; thought?: boolean; functionCall?: { name: string } }[] } }[];
+		};
 	}
-	return (await reply.json()) as {
-        candidates?: { content?: { parts?: { text?: string; thought?: boolean; functionCall?: { name: string } }[] } }[];
-    };
+	throw new HTTP(503, 'The assistant is temporarily unavailable. Please retry.');
 }
 
 async function chooseAssistantOp(env: Bindings, question: string, choices: Record<string, string>, prompt: string) {
